@@ -13,6 +13,7 @@ import airtableClient, {
 import FIELDS from 'src/airtable-api/fields';
 import makeOtherImages from 'src/lib/makeOtherImages';
 import prepareImage from 'src/lib/prepareImage';
+import pickSource from 'src/lib/imageSource';
 import makeVideos from 'src/lib/makeVideos';
 import styled from 'styled-components';
 import strings from '../lib/strings';
@@ -124,8 +125,10 @@ export const getStaticProps = async ({ params }: GetStaticPropsContext) => {
 	const projectName = record[FIELDS.projectNameHe] as string;
 
 	let ogImageSrc: string | null = null;
-	const [featuredImage] = (record[FIELDS.featuredImage] ??
-		[]) as AirtableImageAttachment[];
+	const [featuredImage] = [
+		...((record[FIELDS.featuredImage] ?? []) as AirtableImageAttachment[]),
+		...((record[FIELDS.images] ?? []) as AirtableImageAttachment[]),
+	].filter((a) => pickSource(a));
 	if (featuredImage) {
 		// og:image needs an absolute URL that doesn't expire
 		const { url } = await prepareImage(featuredImage);

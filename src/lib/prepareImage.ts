@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { AirtableImageAttachment } from 'src/airtable-api/airtableClient';
 import hitPlaceholderBlurDataUrl from './placeholderBlurDataUrl';
+import pickSource from './imageSource';
 
 type ManifestEntry = {
 	src: string;
@@ -31,10 +32,11 @@ function getManifest() {
 
 export default async function prepareImage(image: AirtableImageAttachment) {
 	const local = getManifest()[image.id];
+	const remote = pickSource(image);
 	return {
-		height: local?.height ?? image.height,
-		width: local?.width ?? image.width,
-		url: local?.src ?? image.url,
+		height: local?.height ?? remote?.height ?? image.height,
+		width: local?.width ?? remote?.width ?? image.width,
+		url: local?.src ?? remote?.url ?? image.url,
 		blurDataUrl: local?.blurDataUrl ?? hitPlaceholderBlurDataUrl,
 		type: image.type,
 	};

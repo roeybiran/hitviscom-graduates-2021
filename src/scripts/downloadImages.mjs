@@ -12,7 +12,15 @@ import path from 'node:path';
 const BASE_ID = 'app76v8CXX0JPHUKP';
 const TABLE_NAME = 'פרויקטים';
 const IMAGE_FIELDS = ['תמונה מייצגת', 'תמונות נוספות']; // featuredImage, images
-const IMAGE_TYPE = /^image\/(jpe?g|png)$/;
+// Keep in sync with src/lib/imageSource.ts.
+const WEB_IMAGE = /^image\/(jpe?g|png|webp|gif|avif)$/;
+const EXTENSIONS = {
+	'image/jpeg': '.jpg',
+	'image/png': '.png',
+	'image/webp': '.webp',
+	'image/gif': '.gif',
+	'image/avif': '.avif',
+};
 const CONCURRENCY = 6;
 
 const OUT_DIR = path.join(process.cwd(), 'public', 'airtable');
@@ -61,10 +69,21 @@ async function fetchAllRecords() {
 	return records;
 }
 
-function extensionFor(attachment) {
-	const fromName = path.extname(attachment.filename ?? '').toLowerCase();
-	if (['.jpg', '.jpeg', '.png'].includes(fromName)) return fromName;
-	return attachment.type === 'image/png' ? '.png' : '.jpg';
+// The original when browsers can show it, else Airtable's rendered thumbnail
+// (Airtable renders HEIC, TIFF, PDF and similar as JPEG/PNG).
+function pickSource(attachment) {
+	if (WEB_IMAGE.test(attachment.type)) {
+		return {
+			url: attachment.url,
+			width: attachment.width,
+			height: attachment.height,
+			type: attachment.type,
+		};
+	}
+	const thumb = attachment.thumbnails?.full ?? attachment.thumbnails?.large;
+	return thumb?.url
+		? { url: thumb.url, width: thumb.width, height: thumb.height, type: null }
+		: null;
 }
 
 async function exists(file) {
@@ -77,13 +96,17 @@ async function exists(file) {
 }
 
 async function processAttachment(attachment) {
-	const fileName = `${attachment.id}${extensionFor(attachment)}`;
+	const source = pickSource(attachment);
+	const resp = await fetchWithRetry(source.url);
+	const type =
+		source.type ?? resp.headers.get('content-type')?.split(';')[0] ?? 'image/jpeg';
+	const fileName = `${attachment.id}${EXTENSIONS[type] ?? '.jpg'}`;
 	const filePath = path.join(OUT_DIR, fileName);
-
 	// Attachment ids are immutable, so a file that is already there is current.
 	if (!(await exists(filePath))) {
-		const resp = await fetchWithRetry(attachment.url);
 		await fs.writeFile(filePath, Buffer.from(await resp.arrayBuffer()));
+	} else {
+		await resp.body?.cancel();
 	}
 
 	let blurDataUrl = null;
@@ -92,7 +115,8 @@ async function processAttachment(attachment) {
 		try {
 			const resp = await fetchWithRetry(smallUrl);
 			const base64 = Buffer.from(await resp.arrayBuffer()).toString('base64');
-			blurDataUrl = `data:${attachment.type};base64,${base64}`;
+			const blurType = resp.headers.get('content-type')?.split(';')[0] ?? 'image/jpeg';
+			blurDataUrl = `data:${blurType};base64,${base64}`;
 		} catch (error) {
 			console.warn(`downloadImages: no blur for ${attachment.id}: ${error.message}`);
 		}
@@ -102,8 +126,8 @@ async function processAttachment(attachment) {
 		attachment.id,
 		{
 			src: `/airtable/${fileName}`,
-			width: attachment.width ?? null,
-			height: attachment.height ?? null,
+			width: source.width ?? null,
+			height: source.height ?? null,
 			blurDataUrl,
 		},
 	];
@@ -126,7 +150,7 @@ async function runPool(items, worker) {
 const records = await fetchAllRecords();
 const attachments = records
 	.flatMap((r) => IMAGE_FIELDS.flatMap((f) => r.fields[f] ?? []))
-	.filter((a) => IMAGE_TYPE.test(a.type));
+	.filter((a) => pickSource(a));
 
 await fs.mkdir(OUT_DIR, { recursive: true });
 const entries = await runPool(attachments, processAttachment);

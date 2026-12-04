@@ -100,6 +100,7 @@ export const getStaticProps = async () => {
 				FIELDS.fullNameHe,
 				FIELDS.projectNameHe,
 				FIELDS.featuredImage,
+				FIELDS.images,
 				FIELDS.slug,
 				FIELDS.isValid,
 			],
@@ -113,11 +114,16 @@ export const getStaticProps = async () => {
 			.map(async ({ fields }) => {
 				const studentName = fields[FIELDS.fullNameHe] as string;
 				const projectName = fields[FIELDS.projectNameHe] as string;
+				const slug = fields[FIELDS.slug] as string;
 				const featuredImage = await makeFeaturedImage(
-					(fields[FIELDS.featuredImage] as AirtableImageAttachment[]) ?? []
+					[
+						...((fields[FIELDS.featuredImage] as AirtableImageAttachment[]) ??
+							[]),
+						...((fields[FIELDS.images] as AirtableImageAttachment[]) ?? []),
+					],
+					slug
 				);
 				const alt = `${studentName}: ${projectName}`;
-				const slug = fields[FIELDS.slug] as string;
 				return {
 					slug,
 					studentName,
