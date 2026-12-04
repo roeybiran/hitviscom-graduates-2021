@@ -1,32 +1,41 @@
+import fs from 'fs';
+import path from 'path';
 import { AirtableImageAttachment } from 'src/airtable-api/airtableClient';
 import hitPlaceholderBlurDataUrl from './placeholderBlurDataUrl';
 
-async function prepareBlurDataUrl(url: string, type: string) {
-	try {
-		if (!url) throw new Error();
-		const resp = await fetch(url);
-		// @ts-ignore
-		const blob = await resp.buffer();
-		const base64 = blob.toString('base64');
-		const dataurl = `data:${type};base64,${base64}`;
-		return dataurl;
-	} catch (error) {
-		return;
+type ManifestEntry = {
+	src: string;
+	width: number | null;
+	height: number | null;
+	blurDataUrl: string | null;
+};
+
+// Written by src/scripts/downloadImages.mjs (npm run download-images).
+const MANIFEST_PATH = path.join(process.cwd(), 'public', 'airtable', 'manifest.json');
+
+let manifest: Record<string, ManifestEntry> | undefined;
+
+function getManifest() {
+	if (!manifest) {
+		try {
+			manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8'));
+		} catch {
+			console.warn(
+				'prepareImage: public/airtable/manifest.json not found; using Airtable URLs, which expire after ~2 hours. Run `npm run download-images`.'
+			);
+			manifest = {};
+		}
 	}
+	return manifest!;
 }
 
 export default async function prepareImage(image: AirtableImageAttachment) {
-	let blurDataUrl = '';
-	if (image.thumbnails?.small.url) {
-		blurDataUrl =
-			(await prepareBlurDataUrl(image.thumbnails.small.url, image.type)) ??
-			hitPlaceholderBlurDataUrl;
-	}
+	const local = getManifest()[image.id];
 	return {
-		height: image.height,
-		width: image.width,
-		url: image.url,
-		blurDataUrl,
+		height: local?.height ?? image.height,
+		width: local?.width ?? image.width,
+		url: local?.src ?? image.url,
+		blurDataUrl: local?.blurDataUrl ?? hitPlaceholderBlurDataUrl,
 		type: image.type,
 	};
 }

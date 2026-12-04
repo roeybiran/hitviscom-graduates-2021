@@ -1,0 +1,140 @@
+// Downloads every image attachment from Airtable into public/airtable/ and
+// writes a manifest (public/airtable/manifest.json) that maps each attachment
+// id to its local path and a base64 blur placeholder.
+//
+// Airtable attachment URLs expire about 2 hours after they are served, so the
+// statically generated pages must not point at them. Run this before
+// `next build` (it is wired up as the `prebuild` npm script).
+
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const BASE_ID = 'app76v8CXX0JPHUKP';
+const TABLE_NAME = 'פרויקטים';
+const IMAGE_FIELDS = ['תמונה מייצגת', 'תמונות נוספות']; // featuredImage, images
+const IMAGE_TYPE = /^image\/(jpe?g|png)$/;
+const CONCURRENCY = 6;
+
+const OUT_DIR = path.join(process.cwd(), 'public', 'airtable');
+const MANIFEST_PATH = path.join(OUT_DIR, 'manifest.json');
+
+const token = process.env.AIRTABLE_PERSONAL_ACCESS_TOKEN;
+if (!token) {
+	console.error('downloadImages: AIRTABLE_PERSONAL_ACCESS_TOKEN is not set.');
+	process.exit(1);
+}
+
+async function fetchWithRetry(url, options = {}, attempts = 4) {
+	const label = `GET ${String(url).split('?')[0]}`;
+	for (let i = 1; ; i++) {
+		let resp;
+		try {
+			resp = await fetch(url, options);
+		} catch (error) {
+			if (i >= attempts) throw new Error(`${label}: ${error.message}`);
+		}
+		if (resp?.ok) return resp;
+		// 429 = Airtable rate limit; 5xx = transient. Anything else is final.
+		if (resp && (i >= attempts || (resp.status !== 429 && resp.status < 500))) {
+			throw new Error(`${label}: ${resp.status} ${resp.statusText}`);
+		}
+		await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+	}
+}
+
+async function fetchAllRecords() {
+	const records = [];
+	let offset;
+	do {
+		const url = new URL(
+			`https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(TABLE_NAME)}`
+		);
+		IMAGE_FIELDS.forEach((f) => url.searchParams.append('fields[]', f));
+		if (offset) url.searchParams.set('offset', offset);
+		const resp = await fetchWithRetry(url, {
+			headers: { Authorization: `Bearer ${token}` },
+		});
+		const json = await resp.json();
+		records.push(...json.records);
+		offset = json.offset;
+	} while (offset);
+	return records;
+}
+
+function extensionFor(attachment) {
+	const fromName = path.extname(attachment.filename ?? '').toLowerCase();
+	if (['.jpg', '.jpeg', '.png'].includes(fromName)) return fromName;
+	return attachment.type === 'image/png' ? '.png' : '.jpg';
+}
+
+async function exists(file) {
+	try {
+		await fs.access(file);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function processAttachment(attachment) {
+	const fileName = `${attachment.id}${extensionFor(attachment)}`;
+	const filePath = path.join(OUT_DIR, fileName);
+
+	// Attachment ids are immutable, so a file that is already there is current.
+	if (!(await exists(filePath))) {
+		const resp = await fetchWithRetry(attachment.url);
+		await fs.writeFile(filePath, Buffer.from(await resp.arrayBuffer()));
+	}
+
+	let blurDataUrl = null;
+	const smallUrl = attachment.thumbnails?.small?.url;
+	if (smallUrl) {
+		try {
+			const resp = await fetchWithRetry(smallUrl);
+			const base64 = Buffer.from(await resp.arrayBuffer()).toString('base64');
+			blurDataUrl = `data:${attachment.type};base64,${base64}`;
+		} catch (error) {
+			console.warn(`downloadImages: no blur for ${attachment.id}: ${error.message}`);
+		}
+	}
+
+	return [
+		attachment.id,
+		{
+			src: `/airtable/${fileName}`,
+			width: attachment.width ?? null,
+			height: attachment.height ?? null,
+			blurDataUrl,
+		},
+	];
+}
+
+async function runPool(items, worker) {
+	const results = [];
+	let next = 0;
+	await Promise.all(
+		Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
+			while (next < items.length) {
+				const item = items[next++];
+				results.push(await worker(item));
+			}
+		})
+	);
+	return results;
+}
+
+const records = await fetchAllRecords();
+const attachments = records
+	.flatMap((r) => IMAGE_FIELDS.flatMap((f) => r.fields[f] ?? []))
+	.filter((a) => IMAGE_TYPE.test(a.type));
+
+await fs.mkdir(OUT_DIR, { recursive: true });
+const entries = await runPool(attachments, processAttachment);
+await fs.writeFile(
+	MANIFEST_PATH,
+	JSON.stringify(Object.fromEntries(entries), null, '\t')
+);
+
+console.log(
+	`downloadImages: ${entries.length} images from ${records.length} records saved to public/airtable/`
+);

@@ -34,3 +34,5 @@ yarn-error.log*
 .vercel
 
 design
+# images downloaded from Airtable at build time
+/public/airtable/

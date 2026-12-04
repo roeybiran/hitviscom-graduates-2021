@@ -12,6 +12,7 @@ import airtableClient, {
 } from 'src/airtable-api/airtableClient';
 import FIELDS from 'src/airtable-api/fields';
 import makeOtherImages from 'src/lib/makeOtherImages';
+import prepareImage from 'src/lib/prepareImage';
 import makeVideos from 'src/lib/makeVideos';
 import styled from 'styled-components';
 import strings from '../lib/strings';
@@ -126,7 +127,13 @@ export const getStaticProps = async ({ params }: GetStaticPropsContext) => {
 	const [featuredImage] = (record[FIELDS.featuredImage] ??
 		[]) as AirtableImageAttachment[];
 	if (featuredImage) {
-		ogImageSrc = featuredImage.url;
+		// og:image needs an absolute URL that doesn't expire
+		const { url } = await prepareImage(featuredImage);
+		const origin = `https://${
+			process.env.VERCEL_PROJECT_PRODUCTION_URL ??
+			'hitviscom-graduates-2021.vercel.app'
+		}`;
+		ogImageSrc = new URL(url, origin).href;
 	}
 
 	const images = await makeOtherImages(

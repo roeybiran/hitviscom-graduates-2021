@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "next dev",
+    "download-images": "node src/scripts/downloadImages.mjs",
+    "prebuild": "npm run download-images",
     "build": "next build",
     "start": "next start",
     "lint": "tsc --noEmit && next lint",
