@@ -6,6 +6,9 @@
 		"directory": "./out",
 		"not_found_handling": "404-page"
 	},
+	"routes": [
+		{ "pattern": "hitviscom-graduates-2021.roeybiran.com", "custom_domain": true }
+	],
 	"observability": {
 		"enabled": true
 	}
