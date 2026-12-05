@@ -1,11 +1,15 @@
-// Downloads every image attachment from Airtable into .airtable-cache/, writes
-// a web-sized WebP of each into public/airtable/, and writes a manifest
-// (public/airtable/manifest.json) that maps each attachment id to its local
-// path and a base64 blur placeholder.
+// Writes a web-sized WebP of every image attachment in Airtable into
+// public/airtable/, and a manifest (public/airtable/manifest.json) that maps
+// each attachment id to its local path, pixel size and a base64 blur
+// placeholder.
 //
 // The site is a static export, so images are served exactly as written here:
 // stills are capped at MAX_WIDTH, GIFs become animated WebP, and every file is
 // kept under MAX_BYTES (Cloudflare Workers serves static files up to 25 MiB).
+//
+// Attachment ids never change, so an attachment whose WebP and manifest entry
+// already exist is reused as is: only new attachments are downloaded, and the
+// originals are encoded in memory, never kept. Delete a WebP to re-encode it.
 //
 // Airtable attachment URLs expire about 2 hours after they are served, so the
 // statically generated pages must not point at them. Run this before
@@ -20,16 +24,8 @@ const TABLE_NAME = 'פרויקטים';
 const IMAGE_FIELDS = ['תמונה מייצגת', 'תמונות נוספות']; // featuredImage, images
 // Keep in sync with src/lib/imageSource.ts.
 const WEB_IMAGE = /^image\/(jpe?g|png|webp|gif|avif)$/;
-const EXTENSIONS = {
-	'image/jpeg': '.jpg',
-	'image/png': '.png',
-	'image/webp': '.webp',
-	'image/gif': '.gif',
-	'image/avif': '.avif',
-};
 const CONCURRENCY = 6;
 
-const CACHE_DIR = path.join(process.cwd(), '.airtable-cache');
 const OUT_DIR = path.join(process.cwd(), 'public', 'airtable');
 const MAX_WIDTH = 2400;
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -59,6 +55,14 @@ async function fetchWithRetry(url, options = {}, attempts = 4) {
 	}
 }
 
+async function download(url) {
+	const resp = await fetchWithRetry(url);
+	return {
+		buffer: Buffer.from(await resp.arrayBuffer()),
+		type: resp.headers.get('content-type')?.split(';')[0] ?? 'image/jpeg',
+	};
+}
+
 async function fetchAllRecords() {
 	const records = [];
 	let offset;
@@ -81,18 +85,9 @@ async function fetchAllRecords() {
 // The original when browsers can show it, else Airtable's rendered thumbnail
 // (Airtable renders HEIC, TIFF, PDF and similar as JPEG/PNG).
 function pickSource(attachment) {
-	if (WEB_IMAGE.test(attachment.type)) {
-		return {
-			url: attachment.url,
-			width: attachment.width,
-			height: attachment.height,
-			type: attachment.type,
-		};
-	}
+	if (WEB_IMAGE.test(attachment.type)) return attachment.url;
 	const thumb = attachment.thumbnails?.full ?? attachment.thumbnails?.large;
-	return thumb?.url
-		? { url: thumb.url, width: thumb.width, height: thumb.height, type: null }
-		: null;
+	return thumb?.url ?? null;
 }
 
 async function exists(file) {
@@ -104,82 +99,66 @@ async function exists(file) {
 	}
 }
 
-async function processAttachment(attachment) {
-	const source = pickSource(attachment);
-	const resp = await fetchWithRetry(source.url);
-	const type =
-		source.type ?? resp.headers.get('content-type')?.split(';')[0] ?? 'image/jpeg';
-	const fileName = `${attachment.id}${EXTENSIONS[type] ?? '.jpg'}`;
-	const filePath = path.join(CACHE_DIR, fileName);
-	// Attachment ids are immutable, so a file that is already there is current.
-	if (!(await exists(filePath))) {
-		await fs.writeFile(filePath, Buffer.from(await resp.arrayBuffer()));
-	} else {
-		await resp.body?.cancel();
-	}
-	let optimized;
+async function readManifest() {
 	try {
-		optimized = await optimize(filePath, `${attachment.id}.webp`);
+		return JSON.parse(await fs.readFile(MANIFEST_PATH, 'utf-8'));
+	} catch {
+		return {};
+	}
+}
+
+async function processAttachment(attachment, previous) {
+	const fileName = `${attachment.id}.webp`;
+	const outPath = path.join(OUT_DIR, fileName);
+	if (previous?.src === `/airtable/${fileName}` && (await exists(outPath))) {
+		return [attachment.id, previous];
+	}
+
+	try {
+		await optimize((await download(pickSource(attachment))).buffer, outPath);
 	} catch (error) {
 		// Some uploads are mislabeled (Photoshop files named .jpg, say). Use the
 		// preview Airtable rendered for them instead.
 		const thumb = attachment.thumbnails?.full ?? attachment.thumbnails?.large;
 		if (!thumb?.url) throw error;
-		const thumbPath = path.join(CACHE_DIR, `${attachment.id}.thumbnail`);
-		if (!(await exists(thumbPath))) {
-			const thumbResp = await fetchWithRetry(thumb.url);
-			await fs.writeFile(thumbPath, Buffer.from(await thumbResp.arrayBuffer()));
-		}
 		console.warn(`downloadImages: ${attachment.id} is unreadable (${error.message}); using Airtable's preview.`);
-		optimized = await optimize(thumbPath, `${attachment.id}.webp`);
+		await optimize((await download(thumb.url)).buffer, outPath);
 	}
+	const { width, pageHeight, height } = await sharp(outPath).metadata();
 
 	let blurDataUrl = null;
 	const smallUrl = attachment.thumbnails?.small?.url;
 	if (smallUrl) {
 		try {
-			const resp = await fetchWithRetry(smallUrl);
-			const base64 = Buffer.from(await resp.arrayBuffer()).toString('base64');
-			const blurType = resp.headers.get('content-type')?.split(';')[0] ?? 'image/jpeg';
-			blurDataUrl = `data:${blurType};base64,${base64}`;
+			const { buffer, type } = await download(smallUrl);
+			blurDataUrl = `data:${type};base64,${buffer.toString('base64')}`;
 		} catch (error) {
 			console.warn(`downloadImages: no blur for ${attachment.id}: ${error.message}`);
 		}
 	}
 
+	console.log(`downloadImages: wrote ${fileName}`);
 	return [
 		attachment.id,
-		{
-			src: `/airtable/${optimized.fileName}`,
-			width: optimized.width,
-			height: optimized.height,
-			blurDataUrl,
-		},
+		{ src: `/airtable/${fileName}`, width, height: pageHeight ?? height, blurDataUrl },
 	];
 }
 
 // Writes a WebP no wider than MAX_WIDTH and no larger than MAX_BYTES, keeping
-// animation. Returns its file name and pixel size.
-async function optimize(inputPath, fileName) {
-	const outPath = path.join(OUT_DIR, fileName);
-	const animated = ((await sharp(inputPath).metadata()).pages ?? 1) > 1;
-	let width = MAX_WIDTH;
-	if (!(await exists(outPath))) {
-		for (;;) {
-			const buffer = await sharp(inputPath, { animated, limitInputPixels: false })
-				.rotate()
-				.resize({ width, withoutEnlargement: true })
-				.webp({ quality: animated ? 70 : 80, effort: 4 })
-				.toBuffer();
-			if (buffer.length <= MAX_BYTES || width <= 480) {
-				await fs.writeFile(outPath, buffer);
-				break;
-			}
-			width = Math.round(width * 0.75);
+// animation.
+async function optimize(input, outPath) {
+	const animated = ((await sharp(input).metadata()).pages ?? 1) > 1;
+	for (let width = MAX_WIDTH; ; width = Math.round(width * 0.75)) {
+		const buffer = await sharp(input, { animated, limitInputPixels: false })
+			.rotate()
+			.resize({ width, withoutEnlargement: true })
+			.webp({ quality: animated ? 70 : 80, effort: 4 })
+			.toBuffer();
+		if (buffer.length <= MAX_BYTES || width <= 480) {
+			await fs.writeFile(outPath, buffer);
+			return;
 		}
 	}
-	const { width: w, pageHeight, height } = await sharp(outPath).metadata();
-	return { fileName, width: w, height: pageHeight ?? height };
 }
 
 async function runPool(items, worker) {
@@ -201,14 +180,16 @@ const attachments = records
 	.flatMap((r) => IMAGE_FIELDS.flatMap((f) => r.fields[f] ?? []))
 	.filter((a) => pickSource(a));
 
-await fs.mkdir(CACHE_DIR, { recursive: true });
 await fs.mkdir(OUT_DIR, { recursive: true });
-const entries = await runPool(attachments, processAttachment);
+const previousManifest = await readManifest();
+const entries = await runPool(attachments, (a) =>
+	processAttachment(a, previousManifest[a.id])
+);
 await fs.writeFile(
 	MANIFEST_PATH,
 	JSON.stringify(Object.fromEntries(entries), null, '\t')
 );
 
 console.log(
-	`downloadImages: ${entries.length} images from ${records.length} records saved to public/airtable/`
+	`downloadImages: ${entries.length} images from ${records.length} records in public/airtable/`
 );
