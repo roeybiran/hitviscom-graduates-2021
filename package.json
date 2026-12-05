@@ -8,8 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "tsc --noEmit && next lint",
-    "export": "next build && next export",
-    "fetch-names": "node src/scripts/fetchNames.mjs"
+    "fetch-names": "node src/scripts/fetchNames.mjs",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@roeybiran/every-layout-styled-components": "^2.0.2",
@@ -28,6 +28,8 @@
     "babel-plugin-styled-components": "^2.1.4",
     "eslint": "^9.15.0",
     "eslint-config-next": "^15.0.3",
-    "typescript": "^5.6.3"
+    "sharp": "^0.35.6",
+    "typescript": "^5.6.3",
+    "wrangler": "^4.171.0"
   }
 }

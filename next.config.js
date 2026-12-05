@@ -1,16 +1,13 @@
-const path = require("path");
-
+/** @type {import('next').NextConfig} */
 module.exports = {
-  images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "v5.airtableusercontent.com",
-      }
-    ],
-  },
-  reactStrictMode: true,
-  compiler: {
-    styledComponents: true,
-  },
+	output: 'export',
+	// Served as static files from Cloudflare Workers, which has no Next.js
+	// image optimizer. src/scripts/downloadImages.mjs writes web-sized images.
+	images: {
+		unoptimized: true,
+	},
+	reactStrictMode: true,
+	compiler: {
+		styledComponents: true,
+	},
 };

@@ -1,0 +1,12 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "hitviscom-graduates-2021",
+	"compatibility_date": "2026-12-01",
+	"assets": {
+		"directory": "./out",
+		"not_found_handling": "404-page"
+	},
+	"observability": {
+		"enabled": true
+	}
+}

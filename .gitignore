@@ -36,3 +36,7 @@ yarn-error.log*
 design
 # images downloaded from Airtable at build time
 /public/airtable/
+.env*
+/.airtable-cache/
+/out/
+.wrangler/
