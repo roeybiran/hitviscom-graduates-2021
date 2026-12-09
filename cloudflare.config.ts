@@ -1,7 +1,7 @@
 import { defineConfig } from "cf/config";
 
-// Assets-only Worker: `cf build` and `cf deploy` run the build and upload its static
-// output with these settings. cf runs `npm run build`, so the prebuild image download runs too.
+// Assets-only Worker. `npm run deploy` runs `npm run build` (with the prebuild image download), then `cf deploy ./out` uploads
+// its static output with these settings. Plain `cf deploy` can't find that output.
 export default defineConfig({
 	worker: {
 		name: "hitviscom-graduates-2021",

@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "tsc --noEmit && next lint",
     "fetch-names": "node src/scripts/fetchNames.mjs",
-    "deploy": "cf deploy"
+    "deploy": "npm run build && cf deploy ./out"
   },
   "dependencies": {
     "@roeybiran/every-layout-styled-components": "^2.0.2",
