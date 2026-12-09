@@ -38,4 +38,4 @@ design
 /public/airtable/
 .env*
 /out/
-.wrangler/
+.cloudflare/
