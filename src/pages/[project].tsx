@@ -142,11 +142,8 @@ export const getStaticProps = async ({ params }: GetStaticPropsContext) => {
 	if (featuredImage) {
 		// og:image needs an absolute URL that doesn't expire
 		const { url } = await prepareImage(featuredImage);
-		const origin = `https://${
-			process.env.VERCEL_PROJECT_PRODUCTION_URL ??
-			'hitviscom-graduates-2021.vercel.app'
-		}`;
-		ogImageSrc = new URL(url, origin).href;
+		// The site's domain, as in `domains` in cloudflare.config.ts.
+		ogImageSrc = new URL(url, 'https://hitviscom-graduates-2021.roeybiran.com').href;
 	}
 
 	const images = await makeOtherImages(
