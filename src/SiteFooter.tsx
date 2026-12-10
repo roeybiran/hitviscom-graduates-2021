@@ -1,4 +1,5 @@
 import strings from './lib/strings';
+import { projectHref } from './lib/projectPath';
 import { Center, Stack } from '@roeybiran/every-layout-styled-components';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -58,7 +59,7 @@ const NameList = (props: Props & { ariaHidden?: boolean }) => (
 	<ul aria-hidden={props.ariaHidden}>
 		{props.list.map(({ name, slug }) => (
 			<li key={slug}>
-				<Link href={'/' + slug} tabIndex={-1}>{name}</Link>
+				<Link href={projectHref(slug)} tabIndex={-1}>{name}</Link>
 			</li>
 		))}
 	</ul>

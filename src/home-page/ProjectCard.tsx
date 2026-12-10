@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import styled from 'styled-components';
+import { projectHref } from '../lib/projectPath';
 
 interface CardProps {
 	slug: string;
@@ -33,7 +34,7 @@ export default function ProjectCard({
 				/>
 			</div>
 			<div className="project-label">
-				<Link href={slug}>{studentName}</Link>
+				<Link href={projectHref(slug)}>{studentName}</Link>
 				<p>{projectName}</p>
 			</div>
 		</Wrapper>

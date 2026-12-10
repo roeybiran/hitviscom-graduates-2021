@@ -14,6 +14,7 @@ import FIELDS from 'src/airtable-api/fields';
 import makeOtherImages from 'src/lib/makeOtherImages';
 import prepareImage from 'src/lib/prepareImage';
 import pickSource from 'src/lib/imageSource';
+import { projectParam } from 'src/lib/projectPath';
 import makeVideos from 'src/lib/makeVideos';
 import styled from 'styled-components';
 import strings from '../lib/strings';
@@ -95,10 +96,19 @@ export default function ProjectPage({
 	);
 }
 
-export const getStaticProps = async ({ params }: GetStaticPropsContext) => {
-	const projectSlug = encodeURIComponent(params?.project as string);
+// Every Airtable slug, fetched once per build worker rather than once per page.
+let allSlugs: Promise<string[]> | undefined;
+const getAllSlugs = () =>
+	(allSlugs ??= airtableClient
+		.select({ fields: [FIELDS.slug] })
+		.firstPage()
+		.then((records) => records.map((x) => x.fields[FIELDS.slug] as string)));
 
-	console.log(projectSlug);
+export const getStaticProps = async ({ params }: GetStaticPropsContext) => {
+	// Find the record whose page this is, then load it by its Airtable slug.
+	const projectSlug = (await getAllSlugs()).find(
+		(slug) => projectParam(slug) === params?.project
+	);
 
 	const [{ fields: record }] = await airtableClient
 		.select({
@@ -202,7 +212,7 @@ export const getStaticPaths: GetStaticPaths = async () => {
 		.filter((x) => x.fields[FIELDS.isValid])
 		.map((x) => ({
 			params: {
-				project: decodeURIComponent(x.fields[FIELDS.slug] as string),
+				project: projectParam(x.fields[FIELDS.slug] as string),
 			},
 		}));
 
