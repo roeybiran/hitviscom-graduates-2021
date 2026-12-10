@@ -1,8 +1,10 @@
 import { defineConfig } from "cf/config";
 
-// Assets-only Worker. `npm run deploy` runs `npm run build` (with the prebuild image download), then `cf deploy ./out` uploads
-// its static output with these settings. Plain `cf deploy` can't find that output.
+// Assets-only Worker. `npm run deploy` runs `npm run build` (with the prebuild image
+// download), then `cf deploy ./out` uploads its static output with these settings.
+// Plain `cf deploy` can't find that output. GitHub Actions deploys on push to main.
 export default defineConfig({
+	accountId: "6fc42b450e6d95bc9d460a60ef81556a",
 	worker: {
 		name: "hitviscom-graduates-2021",
 		compatibilityDate: "2026-12-01",
