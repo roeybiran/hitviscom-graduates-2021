@@ -21,6 +21,9 @@ export default async function makeVideos(list: string): Promise<string[]> {
       };
       return id ? embed : null;
     } else if (url.includes("vimeo")) {
+      // Vimeo's oEmbed can't resolve editing links (vimeo.com/manage/videos/ID),
+      // only the video's own link (vimeo.com/ID).
+      url = url.replace("/manage/videos/", "/");
       return fetch(
         `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(
           url
